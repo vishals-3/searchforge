@@ -1,0 +1,50 @@
+name: Unpack archive
+
+on:
+  push:
+    paths:
+      - ".github/workflows/unpack-archive.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack searchforge.zip
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import zipfile, pathlib
+          z = zipfile.ZipFile("searchforge.zip")
+          names = z.namelist()
+          print("\n".join(names))
+          roots = {n.split('/')[0] for n in names if n.strip('/')}
+          strip = None
+          if len(roots) == 1 and all('/' in n for n in names if not n.endswith('/')):
+              only = next(iter(roots))
+              if only.lower().startswith("searchforge"):
+                  strip = only + "/"
+          for n in names:
+              if n.endswith('/'):
+                  continue
+              out = n[len(strip):] if strip and n.startswith(strip) else n
+              if out.startswith(".github/workflows/"):
+                  print(f"--- {out} (excluded; shown for manual re-add) ---")
+                  print(z.read(n).decode())
+                  continue
+              p = pathlib.Path(out)
+              p.parent.mkdir(parents=True, exist_ok=True)
+              p.write_bytes(z.read(n))
+          PY
+          echo "--- README head ---"
+          head -n 30 README.md || true
+          rm searchforge.zip
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Add searchforge project files" || echo "nothing to commit"
+          git push
